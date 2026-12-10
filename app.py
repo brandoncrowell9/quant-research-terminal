@@ -36,7 +36,8 @@ d=load()
 pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Franchise quality','Ownership signals','Options research','Portfolio','Backtesting']
 st.sidebar.markdown('### Research workspace')
 st.sidebar.caption('Screen · investigate · value · test')
-page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
+labels = {'Overview':'01  Market overview','BUY screener':'02  BUY candidates','SELL screener':'03  SELL risk flags','Factor lab':'04  Factor rankings','Fundamental screener':'05  Fundamental screening','Company research':'06  Company research','Valuation lab':'07  Valuation lab','Franchise quality':'08  Franchise quality','Ownership signals':'09  Ownership signals','Portfolio':'10  Portfolio risk','Backtesting':'11  Historical backtesting','Options research':'12  Options modelling'}
+page=st.sidebar.radio('Research desk',pages,key='nav',format_func=lambda p: labels[p],label_visibility='collapsed')
 st.sidebar.divider()
 if st.session_state.get('research_ticker'):
     st.sidebar.caption('Research focus: ' + str(st.session_state['research_ticker']))
@@ -45,7 +46,7 @@ sectors=st.sidebar.multiselect('Sectors',sorted(d.sector.dropna().unique()))
 minimum=st.sidebar.number_input('Minimum market cap (millions, source currency)',min_value=0,value=0)
 x=d[d.market_cap>=minimum*1e6].copy()
 if sectors: x=x[x.sector.isin(sectors)]
-st.caption('Fundamental snapshot from supplied dataset; not live quotes. Currency comparability has not been verified. Signals are research candidates, not trade instructions.')
+st.caption('DATA STATUS  |  Supplied fundamental snapshot · Currency comparability unverified · Research only')
 def table(frame,cols,key):
     st.dataframe(frame[cols],hide_index=True,use_container_width=True)
     st.download_button('Download CSV',frame.to_csv(index=False),key+'.csv',key=key)
