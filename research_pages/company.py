@@ -29,7 +29,7 @@ def render(d, x, history, prices, table, page):
     with a:
         keys=['GPA','BM','STA','Scaled_NOA','Earnings yield','Gross profits yield','Cash flow yield','ROA ending','ROE ending','Debt/equity','Cash flow/assets']
         st.dataframe(pd.DataFrame({'Metric':keys,'Value':[row.get(k,np.nan) for k in keys]}),hide_index=True,use_container_width=True)
-        st.caption('Ratios are decimals; cash flow yield is operating cash flow / enterprise value proxy, not free cash flow yield.')
+        st.caption('A ratio of 0.10 means 10%. Cash flow yield compares cash from operations with estimated company value, before capital spending.')
         with st.expander('Raw snapshot'): st.dataframe(row.to_frame('Snapshot value'))
     with b:
         if st.button('Retrieve annual financials'): st.session_state['annual_symbol']=symbol
@@ -43,8 +43,8 @@ def render(d, x, history, prices, table, page):
                     a1,a2,a3=st.columns(3); a1.metric('Piotroski F-score',f"{latest['F-score']:.0f}/9" if pd.notna(latest['F-score']) else 'N/A'); a2.metric('F-score coverage',f"{latest['F-score coverage']:.0f}/9"); a3.metric('Greenblatt ROC',fmt(latest['Greenblatt ROC']))
                     st.subheader('Profitability through time'); st.line_chart(m[['ROA','Gross margin','Greenblatt ROC']]); st.subheader('Free cash flow'); st.bar_chart(m['FCF'])
                     st.subheader('Financial strength indicators'); st.dataframe(f.T,use_container_width=True)
-                    st.caption('1 = passed, 0 = failed, blank = missing. Altman Z is intended for public manufacturing firms; current market cap is used only for latest valuation.')
+                    st.caption('1 means the company meets the test, 0 means it does not, and a blank means data is missing. Altman Z estimates financial distress for publicly traded manufacturers. Current market value is used only for the latest valuation.')
                     st.dataframe(m.drop(columns=['Altman Z slide example'],errors='ignore')); st.download_button('Download annual ratios',m.to_csv(),'annual_ratios.csv'); st.dataframe(h)
             except Exception as e: st.error(f'Data retrieval failed: {e}')
     with c:
-        st.markdown('**Value:** book-to-market and earnings yields. **Quality:** gross profitability, accruals and operating assets. **Financial strength:** Piotroski nine-indicator score and conventional Altman Z. **Capital efficiency:** EBIT / (net PPE + net working capital). Missing inputs remain unavailable. Snapshot and annual data may refer to different periods.')
+        st.markdown('**Value:** Is the stock inexpensive compared with its assets and earnings? **Quality:** Does the business earn strong profits backed by cash? **Financial strength:** Piotroski checks nine signs of financial health; Altman Z estimates distress risk for manufacturers. **Capital efficiency:** Greenblatt ROC measures operating profit relative to property, equipment and working capital. Missing figures are left blank. Saved and annual figures may cover different dates.')
