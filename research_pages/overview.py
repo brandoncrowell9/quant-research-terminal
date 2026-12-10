@@ -24,7 +24,7 @@ def render(d, x, history, prices, table, page):
         st.dataframe(z[['ticker','name','Score']].head(5),hide_index=True,use_container_width=True)
         st.button('Open BUY screener',on_click=navigate,args=('BUY screener',),use_container_width=True)
     with right:
-        st.subheader('SELL research')
+        st.subheader('SELL accounting-risk candidates')
         z=x.dropna(subset=['STA','Scaled_NOA']).copy()
         z=z[(z.STA>=z.STA.quantile(.8))&(z.Scaled_NOA>=z.Scaled_NOA.quantile(.8))].sort_values('STA',ascending=False)
         st.caption(f'{len(z)} candidates · both accrual flags at 80th percentile')
@@ -49,6 +49,9 @@ def render(d, x, history, prices, table, page):
                     fig=px.area(close.rename('Adjusted close').reset_index(),x=close.index.name or 'index',y='Adjusted close',color_discrete_sequence=['#18734d']); fig.update_layout(height=300,margin=dict(l=10,r=10,t=10,b=10)); st.plotly_chart(fig,use_container_width=True)
         except Exception as e: st.warning(f'Market history unavailable: {e}')
     st.subheader('Research universe')
+    coverage=x[['GPA','BM','STA','Scaled_NOA']].notna().sum()
+    st.caption('Available observations by core factor (missing values are excluded from screening).')
+    st.dataframe(coverage.rename('Available records').to_frame(),use_container_width=True)
     a,b=st.columns(2)
     with a:
         fig=px.bar(x.groupby('sector').size().reset_index(name='Companies').sort_values('Companies'),x='Companies',y='sector',orientation='h',color_discrete_sequence=['#18734d']); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),yaxis_title=None); st.plotly_chart(fig,use_container_width=True)
