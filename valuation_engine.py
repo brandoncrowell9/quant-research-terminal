@@ -18,7 +18,9 @@ def render(st,d,history):
     import yfinance as yf
     st.header('Valuation lab')
     st.caption('Equity cash-flow DCF · scenario analysis · sensitivity analysis')
-    symbol=st.selectbox('Company',sorted(d.ticker.dropna().unique()),key='valuation_ticker')
+    symbols=sorted(d.ticker.dropna().unique())
+    symbol=st.selectbox('Company',symbols,index=symbols.index(st.session_state.get('research_ticker')) if st.session_state.get('research_ticker') in symbols else 0,key='valuation_ticker')
+    st.session_state['research_ticker']=symbol
     row=d[d.ticker==symbol].iloc[0]
     st.subheader(str(row['name']))
     if row.get('sector') in ('Financial Services','Financials','Real Estate'):
