@@ -19,7 +19,7 @@ def render(d, x, history, prices, table, page):
         if sum(weights)>0: st.plotly_chart(px.pie(names=symbols,values=weights),use_container_width=True)
         valid=abs(sum(weights)-100)<.001
         if not valid: st.warning('Weights must sum to 100%.')
-        st.caption('Historical comparison assumes daily rebalancing, adjusted closes, no fees or taxes, and a common currency. This is not a point-in-time strategy backtest.')
+        st.caption('See how your chosen weights would have performed in the past. The model resets weights daily, uses adjusted prices, assumes one currency and excludes fees and taxes. It does not test historical stock selection.')
         confirmed=st.checkbox('I have verified all selected securities use the same quote currency')
         if st.button('Analyze historical risk',disabled=not(valid and confirmed)):
             try:
