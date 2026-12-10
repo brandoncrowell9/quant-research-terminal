@@ -31,7 +31,7 @@ def render(d, x, history, prices, table, page):
         st.dataframe(z[['ticker','name','STA']].head(5),hide_index=True,use_container_width=True)
         st.button('Open SELL screener',on_click=navigate,args=('SELL screener',),use_container_width=True)
     st.subheader('Market performance')
-    st.caption('ETF proxies · adjusted daily closes from Yahoo Finance; not live quotes.')
+    st.caption('Track major markets using ETFs. Charts use historical adjusted closing prices from Yahoo Finance, not live quotes.')
     symbol=st.selectbox('Benchmark',['SPY','QQQ','DIA','IWM','XIU.TO'])
     period=st.radio('Chart range',['1M','3M','6M','1Y'],horizontal=True,index=3)
     if st.button('Load market history'): st.session_state['market_loaded']=True
@@ -50,7 +50,7 @@ def render(d, x, history, prices, table, page):
         except Exception as e: st.warning(f'Market history unavailable: {e}')
     st.subheader('Research universe')
     coverage=x[['GPA','BM','STA','Scaled_NOA']].notna().sum()
-    st.caption('Available observations by core factor (missing values are excluded from screening).')
+    st.caption('How many companies have usable figures for each financial measure? Missing figures are excluded.')
     st.dataframe(coverage.rename('Available records').to_frame(),use_container_width=True)
     a,b=st.columns(2)
     with a:
