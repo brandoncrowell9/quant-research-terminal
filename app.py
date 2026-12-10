@@ -146,8 +146,8 @@ elif page=='Options research':
     import urllib.request
     import urllib.parse
     st.header('Options research terminal')
-    st.caption('Listed contracts from Yahoo Finance; quotes may be delayed or stale. European model estimates are not executable prices.')
-    mode=st.radio('Research mode',['Listed contracts','Independent calculator'],horizontal=True)
+    st.caption('Free research modes. Model estimates are hypothetical; imported and Yahoo quotes may be stale.')
+    mode=st.radio('Research mode',['Theoretical modelling','CSV import','Listed contracts','Independent calculator'],horizontal=True)
     if mode=='Independent calculator':
         st.caption('Manual hypothetical inputs only; no market data required. European model, excluding fees and early exercise.')
         a,b,c=st.columns(3)
@@ -169,23 +169,78 @@ elif page=='Options research':
         grid=np.linspace(0,max(spot,strike,be)*1.6,250); intrinsic=np.maximum(grid-strike,0) if call else np.maximum(strike-grid,0)
         fig=px.line(x=grid,y=(intrinsic-premium)*n*multiplier,labels={'x':'Underlying price at expiry','y':'Net payoff'},color_discrete_sequence=['#18734d']); fig.add_hline(y=0,line_dash='dash'); st.plotly_chart(fig,use_container_width=True)
         st.stop()
-    provider=st.radio('Data provider',['Yahoo Finance','Tradier (API token required)'],horizontal=True)
-    token=''
-    if provider.startswith('Tradier'):
-        st.caption('Requires a Tradier account and market data access. Production API; quotes may be delayed depending on entitlement. Token is not saved to GitHub.')
-        token=st.text_input('Tradier API token',type='password')
-        if not token: st.info('Enter your token or select Yahoo Finance.'); st.stop()
-    def tradier(endpoint,params):
-        url='https://api.tradier.com/v1/markets/'+endpoint+'?'+urllib.parse.urlencode(params)
-        req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
-        with urllib.request.urlopen(req,timeout=15) as response: return json.load(response)
+    provider='Yahoo Finance'
     buy=x.dropna(subset=['GPA','BM']).copy(); buy=buy[(buy.GPA.rank(pct=True)>=.7)&(buy.BM.rank(pct=True)>=.7)]
     sell=x.dropna(subset=['STA','Scaled_NOA']).copy(); sell=sell[(sell.STA>=sell.STA.quantile(.8))&(sell.Scaled_NOA>=sell.Scaled_NOA.quantile(.8))]
     scope=st.radio('Underlying universe',['All filtered stocks','BUY candidates','SELL candidates'],horizontal=True)
     pool={'All filtered stocks':x,'BUY candidates':buy,'SELL candidates':sell}[scope]
     if pool.empty: st.info('No stocks in this selection.'); st.stop()
     symbol=st.selectbox('Underlying',sorted(pool.ticker.unique())); side=st.radio('Contract type',['Calls','Puts'],horizontal=True)
-    horizon=st.selectbox('Expiration horizon',['0–6 months','6–12 months','1–2 years','2–5 years'])
+    horizon=st.selectbox('Expiration horizon',['0–6 months','6–12 months','1–2 years','2–5 years']) if mode!='Theoretical modelling' else None
+    if mode in ['Theoretical modelling','CSV import']:
+        st.caption('All monetary inputs must use the same currency. No account or API key needed.')
+        if st.button('Load historical stock inputs'):
+            try:
+                h=prices(symbol); close=h.Close.dropna(); hv=float(close.pct_change().std()*np.sqrt(252))
+                if len(close)<20 or not np.isfinite(hv) or hv<=0: raise ValueError('Insufficient history')
+                st.session_state['free_spot_'+symbol]=float(close.iloc[-1]); st.session_state['free_vol_'+symbol]=hv*100
+                st.session_state['free_date_'+symbol]=str(close.index[-1].date())
+            except Exception as e: st.warning(f'Historical data unavailable: {e}. Enter inputs manually.')
+        if 'free_date_'+symbol in st.session_state: st.caption('Historical adjusted close observation: '+st.session_state['free_date_'+symbol]+'. Editable inputs; not live quotes.')
+        else: st.caption('Initial price and volatility are illustrative defaults, not observations for this ticker.')
+        a,b,c,e=st.columns(4)
+        spot=a.number_input('Underlying price',.01,1000000.,100.,key='free_spot_'+symbol)
+        vol=b.number_input('Annual volatility (%)',.01,500.,20.,key='free_vol_'+symbol)/100
+        rate=c.number_input('Risk-free rate (%)',-5.,25.,4.)/100
+        div=e.number_input('Dividend yield (%)',0.,30.,0.)/100
+        call=side=='Calls'
+        if mode=='Theoretical modelling':
+            st.warning('Hypothetical strikes and maturities only. These are not listed contracts or market quotes.')
+            months=st.multiselect('Model maturities (months)',[1,3,6,12,24,36,60],default=[6,12,24,36,60])
+            rows=[]
+            for m in months:
+                for ratio in np.linspace(.7,1.3,13):
+                    k=round(spot*ratio,2)
+                    rows.append({'Maturity months':m,'strike':k,**greeks(spot,k,m/12,rate,div,vol,call)})
+            z=pd.DataFrame(rows)
+            if z.empty: st.info('Select a maturity.'); st.stop()
+            z['Assumed premium']=z['Model price'].clip(lower=0)
+        else:
+            st.caption('Upload your own actual contract observations. Required columns: ticker, expiration (YYYY-MM-DD), type (call/put), strike, bid, ask. Optional: volume, openInterest, impliedVolatility (decimal).')
+            st.download_button('Download empty CSV template','ticker,expiration,type,strike,bid,ask,volume,openInterest,impliedVolatility\n','options_template.csv')
+            upload=st.file_uploader('Options chain CSV',type=['csv'])
+            if upload is None: st.stop()
+            try:
+                raw=pd.read_csv(upload); required={'ticker','expiration','type','strike','bid','ask'}
+                if not required.issubset(raw.columns): raise ValueError('Missing columns: '+', '.join(sorted(required-set(raw.columns))))
+                raw=raw[(raw.ticker.astype(str).str.upper()==symbol.upper()) & (raw.type.astype(str).str.lower().str.strip()==('call' if call else 'put'))].copy()
+                raw['expiration']=pd.to_datetime(raw.expiration,errors='coerce'); today=pd.Timestamp.now(tz='UTC').tz_localize(None).normalize()
+                lo,hi={'0–6 months':(0,6),'6–12 months':(6,12),'1–2 years':(12,24),'2–5 years':(24,60)}[horizon]
+                raw=raw[(raw.expiration>today+pd.DateOffset(months=lo))&(raw.expiration<=today+pd.DateOffset(months=hi))]
+                for col in ['strike','bid','ask','impliedVolatility']:
+                    raw[col]=pd.to_numeric(raw.get(col,pd.Series(np.nan,index=raw.index)),errors='coerce')
+                raw=raw[np.isfinite(raw.strike)&(raw.strike>0)]
+                if raw.empty: st.info('No valid imported rows match this ticker, side and horizon.'); st.stop()
+                rows=[]
+                for _,row in raw.iterrows():
+                    v=row.impliedVolatility if np.isfinite(row.impliedVolatility) and row.impliedVolatility>0 else vol
+                    rows.append({**row.to_dict(),'Volatility used':v,'Volatility source':'Imported IV' if v==row.impliedVolatility else 'Manual assumption',**greeks(spot,row.strike,(row.expiration-today).days/365,rate,div,v,call)})
+                z=pd.DataFrame(rows); z['Assumed premium']=z.ask.where(np.isfinite(z.ask)&(z.ask>0))
+                st.warning('User-supplied observations; source, freshness and accuracy are not independently verified.')
+            except Exception as e: st.error(f'CSV import failed: {e}'); st.stop()
+        st.dataframe(z,hide_index=True,use_container_width=True)
+        st.download_button('Download research CSV',z.to_csv(index=False),'options_analysis.csv')
+        idx=st.selectbox('Inspect row',range(len(z)),format_func=lambda i:f"{z.iloc[i].get('Maturity months',z.iloc[i].get('expiration'))} | Strike {z.iloc[i].strike:.2f}")
+        row=z.iloc[idx]; strike=float(row.strike)
+        default=float(row['Assumed premium']) if pd.notna(row['Assumed premium']) else 5.
+        premium=st.number_input('Assumed premium per share (editable)',0.,value=default,key=f'free_premium_{mode}_{symbol}_{side}_{idx}_{strike}_{default}')
+        n=st.number_input('Contracts',1,100,1); multiplier=st.number_input('Shares per contract',1,10000,100)
+        be=strike+premium if call else strike-premium
+        a,b,c=st.columns(3); a.metric('Break-even',f'{be:.2f}' if be>=0 else 'Not attainable'); b.metric('Maximum loss',f'{premium*n*multiplier:,.2f}'); c.metric('Maximum net payoff','Unlimited' if call else f'{(strike-premium)*n*multiplier:,.2f}')
+        grid=np.linspace(0,max(spot,strike,be)*1.6,250); intrinsic=np.maximum(grid-strike,0) if call else np.maximum(strike-grid,0)
+        fig=px.line(x=grid,y=(intrinsic-premium)*n*multiplier,labels={'x':'Underlying price at expiry','y':'Net payoff'},color_discrete_sequence=['#18734d']); fig.add_hline(y=0,line_dash='dash'); st.plotly_chart(fig,use_container_width=True)
+        st.caption('European model; long options only. Excludes fees, taxes and early exercise. Verify contract multiplier for actual contracts.')
+        st.stop()
     @st.cache_data(ttl=300,show_spinner=False)
     def option_dates(symbol):
         for attempt in range(2):
@@ -204,28 +259,12 @@ elif page=='Options research':
     if st.session_state.get('option_request')==(symbol,side,horizon,provider):
         try:
             today=pd.Timestamp.now(tz='UTC').tz_localize(None).normalize(); lo,hi={'0–6 months':(0,6),'6–12 months':(6,12),'1–2 years':(12,24),'2–5 years':(24,60)}[horizon]
-            if provider=='Yahoo Finance': raw_dates=option_dates(symbol)
-            else:
-                raw_dates=(tradier('options/expirations',{'symbol':symbol}).get('expirations') or {}).get('date') or []
-                if isinstance(raw_dates,str): raw_dates=[raw_dates]
-                if not raw_dates: raise RuntimeError('Tradier returned no expiration dates; check symbol and market data access.')
+            raw_dates=option_dates(symbol)
             st.caption(f'Provider returned {len(raw_dates)} expiration dates.')
             dates=[v for v in raw_dates if (pd.Timestamp(v)>=today if lo==0 else pd.Timestamp(v)>today+pd.DateOffset(months=lo)) and pd.Timestamp(v)<=today+pd.DateOffset(months=hi)]
             if not dates: st.info('No listed expirations in this range. Try another horizon or ticker.'); st.stop()
             exp=st.selectbox('Expiration',dates)
-            if provider=='Yahoo Finance': h,chain=option_data(symbol,exp,side)
-            else:
-                raw=(tradier('options/chains',{'symbol':symbol,'expiration':exp,'greeks':'true'}).get('options') or {}).get('option') or []
-                if isinstance(raw,dict): raw=[raw]
-                rows=[]
-                for item in raw:
-                    if item.get('option_type')!=('call' if side=='Calls' else 'put'): continue
-                    rows.append({**item,'contractSymbol':item.get('symbol'),'openInterest':item.get('open_interest'),'impliedVolatility':(item.get('greeks') or {}).get('mid_iv')})
-                chain=pd.DataFrame(rows)
-                hist=(tradier('history',{'symbol':symbol,'interval':'daily','start':str((today-pd.Timedelta(days=100)).date()),'end':str(today.date())}).get('history') or {}).get('day') or []
-                if isinstance(hist,dict): hist=[hist]
-                h=pd.DataFrame(hist)
-                if not h.empty: h=h.rename(columns={'close':'Close'}).set_index('date'); h.index=pd.to_datetime(h.index); h=h.sort_index()
+            h,chain=option_data(symbol,exp,side)
             if h.empty or chain.empty: st.warning('Price history or option chain unavailable.'); st.stop()
             close=h.Close.dropna(); s=float(close.iloc[-1]); days=(pd.Timestamp(exp)-today).days
             hv=close.pct_change().std()*np.sqrt(252)
