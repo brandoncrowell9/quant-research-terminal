@@ -11,7 +11,11 @@ from history import fetch_history
 
 def render(d, x, history, prices, table, page):
     st.header('Company financial analysis')
-    symbol=st.selectbox('Ticker',sorted(d.ticker.unique())); row=d[d.ticker==symbol].iloc[0]; st.subheader(row['name'])
+    symbols=sorted(d.ticker.unique())
+    selected=st.session_state.get('research_ticker')
+    symbol=st.selectbox('Ticker',symbols,index=symbols.index(selected) if selected in symbols else 0)
+    st.session_state['research_ticker']=symbol
+    row=d[d.ticker==symbol].iloc[0]; st.subheader(row['name'])
     def fmt(v): return f'{v:.2%}' if pd.notna(v) else 'N/A'
     for col,k in zip(st.columns(4),['GPA','BM','Earnings yield','ROA ending']): col.metric(k,fmt(row.get(k,np.nan)))
     a,b,c=st.tabs(['Snapshot ratios','Annual statements','Methodology'])
