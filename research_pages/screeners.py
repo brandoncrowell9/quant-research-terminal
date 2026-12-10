@@ -19,3 +19,9 @@ def render(d, x, history, prices, table, page):
         a=st.slider('STA threshold percentile',50,95,80); b=st.slider('SNOA threshold percentile',50,95,80); n=st.slider('Minimum flags',1,2,2)
         z=x.dropna(subset=['STA','Scaled_NOA']).copy(); z['Flags']=(z.STA>=z.STA.quantile(a/100)).astype(int)+(z.Scaled_NOA>=z.Scaled_NOA.quantile(b/100)).astype(int); z=z[z.Flags>=n].sort_values(['Flags','STA'],ascending=False); cols=['ticker','name','sector','STA','Scaled_NOA','Flags']
     st.metric('Candidates',len(z)); table(z,cols,page)
+    if not z.empty:
+        symbol = st.selectbox('Research a candidate', z.ticker.unique())
+        def open_company():
+            st.session_state['research_ticker'] = symbol
+            st.session_state['nav'] = 'Company research'
+        st.button('Open company research', on_click=open_company, use_container_width=True)
