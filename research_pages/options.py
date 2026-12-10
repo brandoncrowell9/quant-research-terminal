@@ -17,7 +17,7 @@ def render(d, x, history, prices, table, page):
     import urllib.parse
     st.header('Options research terminal')
     st.caption('Free research modes. Model estimates are hypothetical; imported and Yahoo quotes may be stale.')
-    mode=st.radio('Research mode',['Theoretical modelling','CSV import','Listed contracts','Independent calculator'],horizontal=True)
+    mode=st.radio('Research mode',['Theoretical modelling','CSV import','Independent calculator'],horizontal=True)
     if mode=='Independent calculator':
         st.caption('Manual hypothetical inputs only; no market data required. European model, excluding fees and early exercise.')
         a,b,c=st.columns(3)
