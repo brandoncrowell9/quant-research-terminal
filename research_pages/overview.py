@@ -1,3 +1,4 @@
+from chart_style import show, trend, bars, COLORS
 from pathlib import Path
 import streamlit as st
 import pandas as pd
@@ -11,6 +12,7 @@ from history import fetch_history
 
 def render(d, x, history, prices, table, page):
     st.header('Market overview')
+    st.caption('Start here: explore market trends and find companies worth researching.')
     a,b,c=st.columns(3); a.metric('Universe records',len(d)); b.metric('Filtered records',len(x)); c.metric('Sectors',x.sector.nunique())
     def navigate(target):
         st.session_state['nav']=target
@@ -30,6 +32,7 @@ def render(d, x, history, prices, table, page):
         st.caption(f'{len(z)} candidates · both accrual flags at 80th percentile')
         st.dataframe(z[['ticker','name','STA']].head(5),hide_index=True,use_container_width=True)
         st.button('Open SELL screener',on_click=navigate,args=('SELL screener',),use_container_width=True)
+    st.divider()
     st.subheader('Market performance')
     st.caption('Track major markets using ETFs. Charts use historical adjusted closing prices from Yahoo Finance, not live quotes.')
     symbol=st.selectbox('Benchmark',['SPY','QQQ','DIA','IWM','XIU.TO'])
@@ -46,14 +49,16 @@ def render(d, x, history, prices, table, page):
                 else:
                     a,b=st.columns(2); a.metric('Latest adjusted close',f'{close.iloc[-1]:,.2f}'); b.metric('Period return',f'{(close.iloc[-1]/close.iloc[0]-1):+.2%}')
                     st.caption(f'Last observation: {close.index[-1].date()} · source currency')
-                    fig=px.area(close.rename('Adjusted close').reset_index(),x=close.index.name or 'index',y='Adjusted close',color_discrete_sequence=['#18734d']); fig.update_layout(height=300,margin=dict(l=10,r=10,t=10,b=10)); st.plotly_chart(fig,use_container_width=True)
+                    fig=px.area(close.rename('Adjusted close').reset_index(),x=close.index.name or 'index',y='Adjusted close',color_discrete_sequence=['#18734d']); fig.update_layout(height=300,margin=dict(l=10,r=10,t=10,b=10)); show(fig,440)
         except Exception as e: st.warning(f'Market history unavailable: {e}')
+    st.divider()
     st.subheader('Research universe')
     coverage=x[['GPA','BM','STA','Scaled_NOA']].notna().sum()
     st.caption('How many companies have usable figures for each financial measure? Missing figures are excluded.')
-    st.dataframe(coverage.rename('Available records').to_frame(),use_container_width=True)
-    a,b=st.columns(2)
+    with st.expander('Data coverage by financial measure'):
+        st.dataframe(coverage.rename('Available records').to_frame(),use_container_width=True)
+    a,b=st.tabs(['Companies by industry','Value vs profitability'])
     with a:
-        fig=px.bar(x.groupby('sector').size().reset_index(name='Companies').sort_values('Companies'),x='Companies',y='sector',orientation='h',color_discrete_sequence=['#18734d']); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),yaxis_title=None); st.plotly_chart(fig,use_container_width=True)
+        fig=px.bar(x.groupby('sector').size().reset_index(name='Companies').sort_values('Companies'),x='Companies',y='sector',orientation='h',color_discrete_sequence=['#18734d']); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),yaxis_title=None); show(fig,440)
     with b:
-        fig=px.scatter(x,x='BM',y='GPA',color='sector',hover_name='ticker'); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),showlegend=False); st.plotly_chart(fig,use_container_width=True)
+        fig=px.scatter(x,x='BM',y='GPA',color='sector',hover_name='ticker',labels={'BM':'Book-to-market','GPA':'Gross profitability'},color_discrete_sequence=COLORS); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),showlegend=True); show(fig,440)
