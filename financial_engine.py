@@ -8,13 +8,18 @@ def enrich(d):
     d=d.copy()
     for c in ['market_cap','total_assets','net_income','operating_cash_flow','gross_profit','stockholders_equity','cash','total_debt']:
         d[c]=pd.to_numeric(d[c],errors='coerce')
+    for c in ['GPA','BM','STA','Scaled_NOA']:
+        d[c]=pd.to_numeric(d[c],errors='coerce').replace([np.inf,-np.inf],np.nan)
     d['TEV_proxy']=d.market_cap+d.total_debt-d.cash
     for name,a,b in [('Earnings yield','net_income','market_cap'),('Gross profits yield','gross_profit','TEV_proxy'),('Cash flow yield','operating_cash_flow','TEV_proxy'),('ROA ending','net_income','total_assets'),('ROE ending','net_income','stockholders_equity'),('Debt/equity','total_debt','stockholders_equity'),('Cash flow/assets','operating_cash_flow','total_assets')]:
         d[name]=ratio(d[a],d[b])
     return d
 
 def composite(d, factors):
-    x=d.dropna(subset=list(factors)).copy()
+    x=d.copy()
+    for c in factors:
+        x[c]=pd.to_numeric(x[c],errors='coerce').replace([np.inf,-np.inf],np.nan)
+    x=x.dropna(subset=list(factors)).copy()
     for c,high in factors.items():
         x[c+' rank']=x[c].rank(ascending=not high,method='average')
     x['Rank sum']=x[[c+' rank' for c in factors]].sum(axis=1)

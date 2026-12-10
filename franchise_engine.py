@@ -13,7 +13,10 @@ def render(st, universe, fetch):
     st.caption('Multi-year financial durability • Normalized valuation • Explicit data coverage')
     pool=universe.drop_duplicates('ticker'); pool=pool[~pool.sector.isin(['Financial Services','Financials','Real Estate'])]
     if pool.empty: st.info('No eligible companies in current filters.'); return
-    symbol=st.selectbox('Company',sorted(pool.ticker.unique()),key='franchise_symbol'); st.subheader(str(pool.loc[pool.ticker==symbol,'name'].iloc[0]))
+    symbols=sorted(pool.ticker.unique())
+    symbol=st.selectbox('Company',symbols,index=symbols.index(st.session_state.get('research_ticker')) if st.session_state.get('research_ticker') in symbols else 0,key='franchise_symbol')
+    st.session_state['research_ticker']=symbol
+    st.subheader(str(pool.loc[pool.ticker==symbol,'name'].iloc[0]))
     tax=st.slider('Assumed normalized tax rate (%)',0,50,25,key='franchise_tax')/100
     years=st.selectbox('Annual periods to analyze',[3,4,5],key='franchise_years')
     if st.button('Retrieve financial history',key='franchise_fetch'): st.session_state['franchise_loaded']=symbol

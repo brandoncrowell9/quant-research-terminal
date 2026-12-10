@@ -21,7 +21,9 @@ def render(st, universe):
     st.caption('Reported transactions and capital allocation • No paid data subscription')
     if universe.empty:
         st.info('No companies match your filters.'); return
-    symbol=st.selectbox('Company',sorted(universe.ticker.dropna().unique()),key='ownership_symbol')
+    symbols=sorted(universe.ticker.dropna().unique())
+    symbol=st.selectbox('Company',symbols,index=symbols.index(st.session_state.get('research_ticker')) if st.session_state.get('research_ticker') in symbols else 0,key='ownership_symbol')
+    st.session_state['research_ticker']=symbol
     @st.cache_data(ttl=3600,show_spinner=False)
     def retrieve(symbol):
         t=yf.Ticker(symbol); result={}; errors={}

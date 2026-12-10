@@ -1,0 +1,165 @@
+from pathlib import Path
+import streamlit as st
+import pandas as pd
+import numpy as np
+import plotly.express as px
+import yfinance as yf
+from financial_engine import enrich, composite, annual_metrics, weighted_factors, FACTOR_GROUPS
+from history import fetch_history
+
+
+
+def render(d, x, history, prices, table, page):
+    from options_engine import enrich, greeks
+    import time
+    import json
+    import urllib.request
+    import urllib.parse
+    st.header('Options research terminal')
+    st.caption('Free research modes. Model estimates are hypothetical; imported and Yahoo quotes may be stale.')
+    mode=st.radio('Research mode',['Theoretical modelling','CSV import','Independent calculator'],horizontal=True)
+    if mode=='Independent calculator':
+        st.caption('Manual hypothetical inputs only; no market data required. European model, excluding fees and early exercise.')
+        a,b,c=st.columns(3)
+        spot=a.number_input('Underlying price',min_value=.01,value=100.)
+        strike=b.number_input('Strike price',min_value=.01,value=100.)
+        days=c.number_input('Days to expiration',1,1826,365)
+        a,b,c=st.columns(3)
+        vol=a.number_input('Annual volatility (%)',.01,500.,20.)/100
+        rate=b.number_input('Risk-free rate (%)',-5.,25.,5.)/100
+        div=c.number_input('Dividend yield (%)',0.,30.,0.)/100
+        call=st.radio('Option type',['Call','Put'],horizontal=True)=='Call'
+        g=greeks(spot,strike,days/365,rate,div,vol,call)
+        for col,(label,value) in zip(st.columns(3),list(g.items())[:3]): col.metric(label,f'{value:.4f}')
+        for col,(label,value) in zip(st.columns(3),list(g.items())[3:]): col.metric(label,f'{value:.4f}')
+        premium=st.number_input('Assumed premium per share',min_value=0.,value=5.)
+        n=st.number_input('Contracts',1,100,1); multiplier=st.number_input('Shares per contract',1,10000,100)
+        be=strike+premium if call else strike-premium
+        a,b,c=st.columns(3); a.metric('Break-even',f'{be:.2f}' if be>=0 else 'Not attainable'); b.metric('Maximum loss',f'{premium*n*multiplier:,.2f}'); c.metric('Maximum net payoff','Unlimited' if call else f'{(strike-premium)*n*multiplier:,.2f}')
+        grid=np.linspace(0,max(spot,strike,be)*1.6,250); intrinsic=np.maximum(grid-strike,0) if call else np.maximum(strike-grid,0)
+        fig=px.line(x=grid,y=(intrinsic-premium)*n*multiplier,labels={'x':'Underlying price at expiry','y':'Net payoff'},color_discrete_sequence=['#18734d']); fig.add_hline(y=0,line_dash='dash'); st.plotly_chart(fig,use_container_width=True)
+        st.stop()
+    provider='Yahoo Finance'
+    buy=x.dropna(subset=['GPA','BM']).copy(); buy=buy[(buy.GPA.rank(pct=True)>=.7)&(buy.BM.rank(pct=True)>=.7)]
+    sell=x.dropna(subset=['STA','Scaled_NOA']).copy(); sell=sell[(sell.STA>=sell.STA.quantile(.8))&(sell.Scaled_NOA>=sell.Scaled_NOA.quantile(.8))]
+    scope=st.radio('Underlying universe',['All filtered stocks','BUY candidates','SELL candidates'],horizontal=True)
+    pool={'All filtered stocks':x,'BUY candidates':buy,'SELL candidates':sell}[scope]
+    if pool.empty: st.info('No stocks in this selection.'); st.stop()
+    symbol=st.selectbox('Underlying',sorted(pool.ticker.unique())); side=st.radio('Contract type',['Calls','Puts'],horizontal=True)
+    horizon=st.selectbox('Expiration horizon',['0–6 months','6–12 months','1–2 years','2–5 years']) if mode!='Theoretical modelling' else None
+    if mode in ['Theoretical modelling','CSV import']:
+        st.caption('All monetary inputs must use the same currency. No account or API key needed.')
+        if st.button('Load historical stock inputs'):
+            try:
+                h=prices(symbol); close=h.Close.dropna(); hv=float(close.pct_change().std()*np.sqrt(252))
+                if len(close)<20 or not np.isfinite(hv) or hv<=0: raise ValueError('Insufficient history')
+                st.session_state['free_spot_'+symbol]=float(close.iloc[-1]); st.session_state['free_vol_'+symbol]=hv*100
+                st.session_state['free_date_'+symbol]=str(close.index[-1].date())
+            except Exception as e: st.warning(f'Historical data unavailable: {e}. Enter inputs manually.')
+        if 'free_date_'+symbol in st.session_state: st.caption('Historical adjusted close observation: '+st.session_state['free_date_'+symbol]+'. Editable inputs; not live quotes.')
+        else: st.caption('Initial price and volatility are illustrative defaults, not observations for this ticker.')
+        a,b,c,e=st.columns(4)
+        spot=a.number_input('Underlying price',.01,1000000.,100.,key='free_spot_'+symbol)
+        vol=b.number_input('Annual volatility (%)',.01,500.,20.,key='free_vol_'+symbol)/100
+        rate=c.number_input('Risk-free rate (%)',-5.,25.,4.)/100
+        div=e.number_input('Dividend yield (%)',0.,30.,0.)/100
+        call=side=='Calls'
+        if mode=='Theoretical modelling':
+            st.warning('Hypothetical strikes and maturities only. These are not listed contracts or market quotes.')
+            months=st.multiselect('Model maturities (months)',[1,3,6,12,24,36,60],default=[6,12,24,36,60])
+            rows=[]
+            for m in months:
+                for ratio in np.linspace(.7,1.3,13):
+                    k=round(spot*ratio,2)
+                    rows.append({'Maturity months':m,'strike':k,**greeks(spot,k,m/12,rate,div,vol,call)})
+            z=pd.DataFrame(rows)
+            if z.empty: st.info('Select a maturity.'); st.stop()
+            z['Assumed premium']=z['Model price'].clip(lower=0)
+        else:
+            st.caption('Upload your own actual contract observations. Required columns: ticker, expiration (YYYY-MM-DD), type (call/put), strike, bid, ask. Optional: volume, openInterest, impliedVolatility (decimal).')
+            st.download_button('Download empty CSV template','ticker,expiration,type,strike,bid,ask,volume,openInterest,impliedVolatility\n','options_template.csv')
+            upload=st.file_uploader('Options chain CSV',type=['csv'])
+            if upload is None: st.stop()
+            try:
+                raw=pd.read_csv(upload); required={'ticker','expiration','type','strike','bid','ask'}
+                if not required.issubset(raw.columns): raise ValueError('Missing columns: '+', '.join(sorted(required-set(raw.columns))))
+                raw=raw[(raw.ticker.astype(str).str.upper()==symbol.upper()) & (raw.type.astype(str).str.lower().str.strip()==('call' if call else 'put'))].copy()
+                raw['expiration']=pd.to_datetime(raw.expiration,errors='coerce'); today=pd.Timestamp.now(tz='UTC').tz_localize(None).normalize()
+                lo,hi={'0–6 months':(0,6),'6–12 months':(6,12),'1–2 years':(12,24),'2–5 years':(24,60)}[horizon]
+                raw=raw[(raw.expiration>today+pd.DateOffset(months=lo))&(raw.expiration<=today+pd.DateOffset(months=hi))]
+                for col in ['strike','bid','ask','impliedVolatility']:
+                    raw[col]=pd.to_numeric(raw.get(col,pd.Series(np.nan,index=raw.index)),errors='coerce')
+                raw=raw[np.isfinite(raw.strike)&(raw.strike>0)]
+                if raw.empty: st.info('No valid imported rows match this ticker, side and horizon.'); st.stop()
+                rows=[]
+                for _,row in raw.iterrows():
+                    v=row.impliedVolatility if np.isfinite(row.impliedVolatility) and row.impliedVolatility>0 else vol
+                    rows.append({**row.to_dict(),'Volatility used':v,'Volatility source':'Imported IV' if v==row.impliedVolatility else 'Manual assumption',**greeks(spot,row.strike,(row.expiration-today).days/365,rate,div,v,call)})
+                z=pd.DataFrame(rows); z['Assumed premium']=z.ask.where(np.isfinite(z.ask)&(z.ask>0))
+                st.warning('User-supplied observations; source, freshness and accuracy are not independently verified.')
+            except Exception as e: st.error(f'CSV import failed: {e}'); st.stop()
+        st.dataframe(z,hide_index=True,use_container_width=True)
+        st.download_button('Download research CSV',z.to_csv(index=False),'options_analysis.csv')
+        idx=st.selectbox('Inspect row',range(len(z)),format_func=lambda i:f"{z.iloc[i].get('Maturity months',z.iloc[i].get('expiration'))} | Strike {z.iloc[i].strike:.2f}")
+        row=z.iloc[idx]; strike=float(row.strike)
+        default=float(row['Assumed premium']) if pd.notna(row['Assumed premium']) else 5.
+        premium=st.number_input('Assumed premium per share (editable)',0.,value=default,key=f'free_premium_{mode}_{symbol}_{side}_{idx}_{strike}_{default}')
+        n=st.number_input('Contracts',1,100,1); multiplier=st.number_input('Shares per contract',1,10000,100)
+        be=strike+premium if call else strike-premium
+        a,b,c=st.columns(3); a.metric('Break-even',f'{be:.2f}' if be>=0 else 'Not attainable'); b.metric('Maximum loss',f'{premium*n*multiplier:,.2f}'); c.metric('Maximum net payoff','Unlimited' if call else f'{(strike-premium)*n*multiplier:,.2f}')
+        grid=np.linspace(0,max(spot,strike,be)*1.6,250); intrinsic=np.maximum(grid-strike,0) if call else np.maximum(strike-grid,0)
+        fig=px.line(x=grid,y=(intrinsic-premium)*n*multiplier,labels={'x':'Underlying price at expiry','y':'Net payoff'},color_discrete_sequence=['#18734d']); fig.add_hline(y=0,line_dash='dash'); st.plotly_chart(fig,use_container_width=True)
+        st.caption('European model; long options only. Excludes fees, taxes and early exercise. Verify contract multiplier for actual contracts.')
+        st.stop()
+    @st.cache_data(ttl=300,show_spinner=False)
+    def option_dates(symbol):
+        for attempt in range(2):
+            try:
+                dates=list(yf.Ticker(symbol).options)
+                if dates: return dates
+                error='Yahoo returned an empty expiration list; availability cannot be confirmed.'
+            except Exception as exc: error=f'{type(exc).__name__}: {exc}'
+            if attempt==0: time.sleep(1)
+        raise RuntimeError(error)
+    @st.cache_data(ttl=300,show_spinner=False)
+    def option_data(symbol,exp,side):
+        t=yf.Ticker(symbol); h=t.history(period='3mo',auto_adjust=False); c=t.option_chain(exp)
+        return h, c.calls if side=='Calls' else c.puts
+    if st.button('Find contracts'): st.session_state['option_request']=(symbol,side,horizon,provider)
+    if st.session_state.get('option_request')==(symbol,side,horizon,provider):
+        try:
+            today=pd.Timestamp.now(tz='UTC').tz_localize(None).normalize(); lo,hi={'0–6 months':(0,6),'6–12 months':(6,12),'1–2 years':(12,24),'2–5 years':(24,60)}[horizon]
+            raw_dates=option_dates(symbol)
+            st.caption(f'Provider returned {len(raw_dates)} expiration dates.')
+            dates=[v for v in raw_dates if (pd.Timestamp(v)>=today if lo==0 else pd.Timestamp(v)>today+pd.DateOffset(months=lo)) and pd.Timestamp(v)<=today+pd.DateOffset(months=hi)]
+            if not dates: st.info('No listed expirations in this range. Try another horizon or ticker.'); st.stop()
+            exp=st.selectbox('Expiration',dates)
+            h,chain=option_data(symbol,exp,side)
+            if h.empty or chain.empty: st.warning('Price history or option chain unavailable.'); st.stop()
+            close=h.Close.dropna(); s=float(close.iloc[-1]); days=(pd.Timestamp(exp)-today).days
+            hv=close.pct_change().std()*np.sqrt(252)
+            a,b,c=st.columns(3); a.metric('Last underlying close',f'{s:.2f}'); b.metric('Days to expiry',days); c.metric('Historical volatility (3M)',f'{hv:.1%}')
+            st.caption(f'Underlying observation: {close.index[-1].date()} · source currency. Same-day contracts have no model Greeks here.')
+            a,b=st.columns(2); r=a.number_input('Annual risk-free rate (%)',-5.,25.,4.)/100; q=b.number_input('Annual dividend yield (%)',0.,30.,0.)/100
+            st.caption('Editable assumptions, not retrieved rates. Greeks use quoted implied volatility; model ignores early exercise.')
+            z=enrich(chain,s,days/365,r,q,side=='Calls')
+            liquid=st.checkbox('Only contracts with valid two-sided quotes',value=True)
+            if liquid: z=z[z.Mid.notna()]
+            if z.empty: st.info('No matching contracts. Disable the quote filter to inspect the chain.'); st.stop()
+            z=z.sort_values('Liquidity score',ascending=False,na_position='last')
+            cols=['contractSymbol','strike','bid','ask','Mid','Spread %','volume','openInterest','impliedVolatility','Model price','Delta','Gamma','Theta/day','Vega/1%','Rho/1%','Liquidity score']
+            table(z,cols,'options_research')
+            st.caption('Liquidity score equally weights relative volume, open interest and tight spreads within this chain; missing inputs remain unranked. Not a return forecast.')
+            contract=st.selectbox('Inspect contract',z.contractSymbol.tolist()); row=z[z.contractSymbol==contract].iloc[0]; strike=float(row.strike)
+            a,b,c=st.columns(3); a.metric('Theoretical price',f"{row['Model price']:.3f}"); b.metric('Delta',f"{row.Delta:.3f}"); c.metric('Gamma',f"{row.Gamma:.4f}")
+            a,b,c=st.columns(3); a.metric('Theta / day',f"{row['Theta/day']:.4f}"); b.metric('Vega / 1 vol point',f"{row['Vega/1%']:.4f}"); c.metric('Rho / 1 rate point',f"{row['Rho/1%']:.4f}")
+            st.subheader('Long option payoff at expiration')
+            default=float(row.ask) if pd.notna(row.ask) and row.ask>0 else 0.
+            premium=st.number_input('Assumed premium per share',min_value=0.,value=default,key='premium_'+contract)
+            n=st.number_input('Contracts',1,100,1); multiplier=st.number_input('Shares per contract (verify deliverable)',1,10000,100)
+            be=strike+premium if side=='Calls' else strike-premium
+            a,b,c=st.columns(3); a.metric('Break-even',f'{be:.2f}' if be>=0 else 'Not attainable'); b.metric('Maximum loss',f'{premium*n*multiplier:,.2f}'); c.metric('Maximum net payoff','Unlimited' if side=='Calls' else f'{(strike-premium)*n*multiplier:,.2f}')
+            grid=np.linspace(0,max(s,strike,be)*1.6,250); intrinsic=np.maximum(grid-strike,0) if side=='Calls' else np.maximum(strike-grid,0)
+            fig=px.line(x=grid,y=(intrinsic-premium)*n*multiplier,labels={'x':'Underlying price at expiry','y':'Net payoff (source currency)'},color_discrete_sequence=['#18734d']); fig.add_hline(y=0,line_dash='dash'); st.plotly_chart(fig,use_container_width=True)
+            st.caption('Long options only; excludes fees, taxes and early exercise. A zero premium is not a verified free contract. Verify currency, contract multiplier and deliverable before use.')
+        except Exception as e: st.error(f'Options data unavailable ({type(e).__name__}): {e}'); st.info('Try again or switch to Independent calculator. This is not confirmation that no contracts exist.')
