@@ -5,7 +5,7 @@ from backtest_engine import backtest
 def render(d,x,history,prices,table,page):
     st.header('Historical strategy backtesting')
     st.caption('Independent annual factor strategy | User-supplied point-in-time data')
-    st.warning('The current universe snapshot is not a historical database. Upload historical scores and adjusted prices, including delisted securities, to avoid survivorship bias.')
+    st.warning('The saved company list is not enough to test past performance. Upload historical scores and adjusted prices, including companies that stopped trading, to avoid overstating results.')
     a,b=st.columns(2)
     a.download_button('Factor CSV template','ticker,period_end,available_date,score\n','factor_template.csv')
     b.download_button('Price CSV template','date,SPY,TICKER1,TICKER2\n','price_template.csv')
@@ -15,7 +15,7 @@ def render(d,x,history,prices,table,page):
     count=a.number_input('Number of holdings',1,100,10)
     benchmark=b.text_input('Benchmark column','SPY')
     cost=c.number_input('Cost per traded notional (bps)',0,1000,10)
-    st.caption('Higher scores preferred. Equal weight at each July formation, buy and hold between formations. Scores must be available before execution and at least six calendar months after period end. Costs apply to purchases and sales, including initial purchases; no final liquidation assumed.')
+    st.caption('Each July, the model buys the highest-ranked stocks in equal amounts and holds them until the next July. It only uses scores available before the trade and at least six months after the reporting period. Trading costs apply to purchases and sales. The model does not sell everything at the end.')
     confirmed=st.checkbox('I verified point-in-time availability, daily total-return-adjusted prices, common currency and historical universe coverage.')
     if st.button('Run historical backtest',disabled=not(factors and quotes and confirmed)):
         try:
