@@ -131,14 +131,33 @@ elif page=='Factor lab':
         if selected:
             z=composite(x,{k:directions[k] for k in selected}); st.metric('Eligible records',len(z)); table(z,['Composite rank','ticker','name']+selected,'factors')
 elif page=='Company research':
-    st.header('Company financial analysis'); symbol=st.selectbox('Ticker',sorted(d.ticker.unique())); row=d[d.ticker==symbol].iloc[0]; st.subheader(row['name']); st.dataframe(row.to_frame('Snapshot value'))
-    if st.button('Retrieve annual financials'):
-        try:
-            h,cap=history(symbol)
-            if h.empty: st.warning('No annual statements returned.')
-            else:
-                m,f=annual_metrics(h,cap); st.caption('Current market cap used only for latest valuation. Altman conventional model intended for public manufacturing firms; slide variant is not used here.'); st.dataframe(m.drop(columns=['Altman Z slide example'],errors='ignore')); st.dataframe(f); st.line_chart(m[['ROA','Gross margin','Greenblatt ROC']]); st.dataframe(h)
-        except Exception as e: st.error(f'Data retrieval failed: {e}')
+    st.header('Company financial analysis')
+    symbol=st.selectbox('Ticker',sorted(d.ticker.unique())); row=d[d.ticker==symbol].iloc[0]; st.subheader(row['name'])
+    def fmt(v): return f'{v:.2%}' if pd.notna(v) else 'N/A'
+    for col,k in zip(st.columns(4),['GPA','BM','Earnings yield','ROA ending']): col.metric(k,fmt(row.get(k,np.nan)))
+    a,b,c=st.tabs(['Snapshot ratios','Annual statements','Methodology'])
+    with a:
+        keys=['GPA','BM','STA','Scaled_NOA','Earnings yield','Gross profits yield','Cash flow yield','ROA ending','ROE ending','Debt/equity','Cash flow/assets']
+        st.dataframe(pd.DataFrame({'Metric':keys,'Value':[row.get(k,np.nan) for k in keys]}),hide_index=True,use_container_width=True)
+        st.caption('Ratios are decimals; cash flow yield is operating cash flow / enterprise value proxy, not free cash flow yield.')
+        with st.expander('Raw snapshot'): st.dataframe(row.to_frame('Snapshot value'))
+    with b:
+        if st.button('Retrieve annual financials'): st.session_state['annual_symbol']=symbol
+        if st.session_state.get('annual_symbol')==symbol:
+            try:
+                h,cap=history(symbol)
+                if h.empty: st.warning('No annual statements returned by provider.')
+                else:
+                    m,f=annual_metrics(h,cap); latest=m.iloc[-1]
+                    st.caption(f'Latest fiscal period: {h.index[-1].date()}')
+                    a1,a2,a3=st.columns(3); a1.metric('Piotroski F-score',f"{latest['F-score']:.0f}/9" if pd.notna(latest['F-score']) else 'N/A'); a2.metric('F-score coverage',f"{latest['F-score coverage']:.0f}/9"); a3.metric('Greenblatt ROC',fmt(latest['Greenblatt ROC']))
+                    st.subheader('Profitability through time'); st.line_chart(m[['ROA','Gross margin','Greenblatt ROC']]); st.subheader('Free cash flow'); st.bar_chart(m['FCF'])
+                    st.subheader('Financial strength indicators'); st.dataframe(f.T,use_container_width=True)
+                    st.caption('1 = passed, 0 = failed, blank = missing. Altman Z is intended for public manufacturing firms; current market cap is used only for latest valuation.')
+                    st.dataframe(m.drop(columns=['Altman Z slide example'],errors='ignore')); st.download_button('Download annual ratios',m.to_csv(),'annual_ratios.csv'); st.dataframe(h)
+            except Exception as e: st.error(f'Data retrieval failed: {e}')
+    with c:
+        st.markdown('**Value:** book-to-market and earnings yields. **Quality:** gross profitability, accruals and operating assets. **Financial strength:** Piotroski nine-indicator score and conventional Altman Z. **Capital efficiency:** EBIT / (net PPE + net working capital). Missing inputs remain unavailable. Snapshot and annual data may refer to different periods.')
 elif page=='Options research':
     from options_engine import enrich, greeks
     import time
@@ -294,8 +313,26 @@ elif page=='Options research':
             st.caption('Long options only; excludes fees, taxes and early exercise. A zero premium is not a verified free contract. Verify currency, contract multiplier and deliverable before use.')
         except Exception as e: st.error(f'Options data unavailable ({type(e).__name__}): {e}'); st.info('Try again or switch to Independent calculator. This is not confirmation that no contracts exist.')
 else:
-    st.header('Portfolio allocation'); symbols=st.multiselect('Holdings',sorted(d.ticker.unique()),max_selections=5)
+    from portfolio_engine import analyze
+    st.header('Portfolio allocation and risk')
+    symbols=st.multiselect('Holdings',sorted(d.ticker.unique()),max_selections=5)
     if symbols:
-        weights=[st.number_input(f'{s} weight (%)',0.0,100.0,100.0/len(symbols),key=s) for s in symbols]; st.metric('Total allocation',f'{sum(weights):.2f}%'); st.plotly_chart(px.pie(names=symbols,values=weights),use_container_width=True) if sum(weights)>0 else None
-        if abs(sum(weights)-100)>.01: st.warning('Weights must sum to 100%.')
-        st.caption('Allocation preview only; historical risk and backtesting are not implemented in this release.')
+        weights=[st.number_input(f'{s} weight (%)',0.0,100.0,100.0/len(symbols),key=s) for s in symbols]
+        st.metric('Total allocation',f'{sum(weights):.2f}%')
+        if sum(weights)>0: st.plotly_chart(px.pie(names=symbols,values=weights),use_container_width=True)
+        valid=abs(sum(weights)-100)<.001
+        if not valid: st.warning('Weights must sum to 100%.')
+        st.caption('Historical comparison assumes daily rebalancing, adjusted closes, no fees or taxes, and a common currency. This is not a point-in-time strategy backtest.')
+        confirmed=st.checkbox('I have verified all selected securities use the same quote currency')
+        if st.button('Analyze historical risk',disabled=not(valid and confirmed)):
+            try:
+                series={}
+                for s in symbols:
+                    h=prices(s)
+                    if h.empty: raise ValueError(f'No historical prices for {s}')
+                    v=h['Close'].copy(); v.index=pd.to_datetime(v.index).tz_localize(None).normalize(); series[s]=v
+                wealth,dd,stats,corr=analyze(pd.DataFrame(series),np.array(weights)/100)
+                st.caption(f'Common history: {wealth.index[0].date()} to {wealth.index[-1].date()}')
+                st.subheader('Growth of $1'); st.line_chart(wealth); st.subheader('Drawdown'); st.line_chart(dd)
+                st.dataframe(stats.style.format({k:'{:.2%}' for k in stats.columns if k!='Sharpe (zero risk-free)'}).format({'Sharpe (zero risk-free)':'{:.2f}'})); st.subheader('Daily return correlations'); st.dataframe(corr); st.download_button('Download risk metrics',stats.to_csv(),'portfolio_risk.csv')
+            except Exception as e: st.error(f'Historical analysis unavailable: {e}')
