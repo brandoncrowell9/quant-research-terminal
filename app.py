@@ -33,7 +33,7 @@ def history(symbol):
 def prices(symbol):
     return yf.Ticker(symbol).history(period='1y',auto_adjust=True)
 d=load()
-pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Franchise quality','Ownership signals','Options research','Portfolio']
+pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Franchise quality','Ownership signals','Options research','Portfolio','Backtesting']
 st.sidebar.markdown('### Research workspace')
 st.sidebar.caption('Screen · investigate · value · test')
 page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
@@ -56,7 +56,7 @@ routes = {
     'Fundamental screener': 'fundamentals', 'Company research': 'company',
     'Valuation lab': 'valuation', 'Franchise quality': 'franchise',
     'Ownership signals': 'ownership', 'Options research': 'options',
-    'Portfolio': 'portfolio',
+    'Portfolio': 'portfolio', 'Backtesting': 'backtesting',
 }
 if page == 'Options research':
     st.info('Automatic listed options retrieval is paused; modelling and CSV import remain available.')
