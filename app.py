@@ -27,7 +27,7 @@ def history(symbol):
 def prices(symbol):
     return yf.Ticker(symbol).history(period='1y',auto_adjust=True)
 d=load()
-pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Options research','Portfolio']
+pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Options research','Portfolio']
 st.sidebar.markdown('### Research workspace')
 page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
 st.sidebar.divider()
@@ -161,6 +161,9 @@ elif page=='Company research':
             except Exception as e: st.error(f'Data retrieval failed: {e}')
     with c:
         st.markdown('**Value:** book-to-market and earnings yields. **Quality:** gross profitability, accruals and operating assets. **Financial strength:** Piotroski nine-indicator score and conventional Altman Z. **Capital efficiency:** EBIT / (net PPE + net working capital). Missing inputs remain unavailable. Snapshot and annual data may refer to different periods.')
+elif page=='Valuation lab':
+    from valuation_engine import render
+    render(st,d,history)
 elif page=='Options research':
     from options_engine import enrich, greeks
     import time
