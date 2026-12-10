@@ -41,3 +41,33 @@ def annual_metrics(h, market_cap):
         vals=[s.loc[t] for s in x]
         out.loc[t,'Altman Z conventional']=np.dot(vals,[1.2,1.4,3.3,.6,.999]); out.loc[t,'Altman Z slide example']=np.dot(vals,[.012,.014,.033,.006,.999])
     return out,flags
+
+# Snapshot-only model. All active metrics must be present for a comparable score.
+FACTOR_GROUPS = {
+    'Value': {'BM': True, 'Earnings yield': True, 'Gross profits yield': True},
+    'Profitability': {'GPA': True, 'ROA ending': True, 'ROE ending': True},
+    'Accounting quality': {'STA': False, 'Scaled_NOA': False},
+    'Financial strength proxy': {'Debt/equity': False, 'Cash flow/assets': True},
+}
+
+def weighted_factors(d, weights):
+    active = {g: float(weights.get(g, 0)) for g in FACTOR_GROUPS if weights.get(g, 0)>0}
+    if not active or not np.isclose(sum(active.values()),100):
+        raise ValueError('Active weights must total 100%.')
+    metrics = {k:v for g in active for k,v in FACTOR_GROUPS[g].items()}
+    x=d.copy()
+    for k in metrics:
+        x[k]=pd.to_numeric(x[k],errors='coerce').replace([np.inf,-np.inf],np.nan)
+    coverage=x[list(metrics)].notna().sum().rename('Available records')
+    x=x.dropna(subset=list(metrics)).copy()
+    x['Weighted score']=0.0
+    for g,w in active.items():
+        cols=[]
+        for k,high in FACTOR_GROUPS[g].items():
+            col=k+' percentile'; cols.append(col)
+            x[col]=100*x[k].rank(pct=True,ascending=high,method='average')
+        x[g+' score']=x[cols].mean(axis=1)
+        x[g+' contribution']=x[g+' score']*w/100
+        x['Weighted score']+=x[g+' contribution']
+    x['Weighted rank']=x['Weighted score'].rank(ascending=False,method='min').astype(int)
+    return x.sort_values(['Weighted rank','ticker']),coverage
