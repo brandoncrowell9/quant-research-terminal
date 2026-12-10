@@ -8,4 +8,10 @@ def fetch_history(ticker):
         f=frames[src]
         if label in f.index: data[key]=f.loc[label]
     h=pd.DataFrame(data); h.index=pd.to_datetime(h.index); h=h.sort_index()
-    return h, t.info.get('marketCap',float('nan'))
+    try:
+        info=t.info or {}
+        cap=info.get('marketCap') if info.get('currency') and info.get('currency')==info.get('financialCurrency') else None
+        cap=pd.to_numeric(cap,errors='coerce')
+    except Exception:
+        cap=float('nan')
+    return h, cap if pd.notna(cap) else float('nan')
