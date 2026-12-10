@@ -8,6 +8,13 @@ from financial_engine import enrich, composite, annual_metrics
 from history import fetch_history
 
 st.set_page_config(page_title='Quant Research Terminal',page_icon='📈',layout='wide')
+st.markdown('''<style>
+.block-container {padding-top: 2.4rem; max-width: 1500px;}
+[data-testid="stSidebar"] {background:#edf3ef;}
+[data-testid="stMetric"] {border:1px solid #dce6df; border-radius:12px; padding:14px; background:#ffffff;}
+[data-testid="stMetricValue"] {color:#163d30;}
+[data-testid="stSidebar"] label {font-weight:500;}
+</style>''', unsafe_allow_html=True)
 st.title('Quant Research Terminal')
 st.caption('Equity research · Financial statement analysis · Quantitative screening')
 @st.cache_data
@@ -20,7 +27,11 @@ def history(symbol):
 def prices(symbol):
     return yf.Ticker(symbol).history(period='1y',auto_adjust=True)
 d=load()
-page=st.sidebar.radio('Research desk',['Overview','BUY screener','SELL screener','Factor lab','Company research','Options research','Portfolio'])
+pages=['Overview','BUY screener','SELL screener','Factor lab','Company research','Options research','Portfolio']
+st.sidebar.markdown('### Research workspace')
+page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
+st.sidebar.divider()
+st.sidebar.caption('UNIVERSE FILTERS')
 sectors=st.sidebar.multiselect('Sectors',sorted(d.sector.dropna().unique()))
 minimum=st.sidebar.number_input('Minimum market cap (millions, source currency)',min_value=0,value=0)
 x=d[d.market_cap>=minimum*1e6].copy()
@@ -30,18 +41,50 @@ def table(frame,cols,key):
     st.dataframe(frame[cols],hide_index=True,use_container_width=True)
     st.download_button('Download CSV',frame.to_csv(index=False),key+'.csv',key=key)
 if page=='Overview':
+    st.header('Market overview')
     a,b,c=st.columns(3); a.metric('Universe records',len(d)); b.metric('Filtered records',len(x)); c.metric('Sectors',x.sector.nunique())
-    st.subheader('Universe composition')
-    st.plotly_chart(px.bar(x.groupby('sector').size().reset_index(name='Companies'),x='Companies',y='sector',orientation='h'),use_container_width=True)
-    st.subheader('Profitability and value')
-    st.plotly_chart(px.scatter(x,x='BM',y='GPA',color='sector',hover_name='ticker'),use_container_width=True)
-    symbol=st.selectbox('Market price history',['SPY','QQQ','DIA','IWM'])
-    if st.button('Load market chart'):
+    def navigate(target):
+        st.session_state['nav']=target
+    left,right=st.columns(2)
+    with left:
+        st.subheader('BUY research')
+        z=x.dropna(subset=['GPA','BM']).copy()
+        z['Score']=(z.GPA.rank(pct=True)+z.BM.rank(pct=True))/2
+        z=z[(z.GPA.rank(pct=True)>=.7)&(z.BM.rank(pct=True)>=.7)].sort_values('Score',ascending=False)
+        st.caption(f'{len(z)} candidates · default 70th percentile thresholds')
+        st.dataframe(z[['ticker','name','Score']].head(5),hide_index=True,use_container_width=True)
+        st.button('Open BUY screener',on_click=navigate,args=('BUY screener',),use_container_width=True)
+    with right:
+        st.subheader('SELL research')
+        z=x.dropna(subset=['STA','Scaled_NOA']).copy()
+        z=z[(z.STA>=z.STA.quantile(.8))&(z.Scaled_NOA>=z.Scaled_NOA.quantile(.8))].sort_values('STA',ascending=False)
+        st.caption(f'{len(z)} candidates · both accrual flags at 80th percentile')
+        st.dataframe(z[['ticker','name','STA']].head(5),hide_index=True,use_container_width=True)
+        st.button('Open SELL screener',on_click=navigate,args=('SELL screener',),use_container_width=True)
+    st.subheader('Market performance')
+    st.caption('ETF proxies · adjusted daily closes from Yahoo Finance; not live quotes.')
+    symbol=st.selectbox('Benchmark',['SPY','QQQ','DIA','IWM','XIU.TO'])
+    period=st.radio('Chart range',['1M','3M','6M','1Y'],horizontal=True,index=3)
+    if st.button('Load market history'): st.session_state['market_loaded']=True
+    if st.session_state.get('market_loaded'):
         try:
             p=prices(symbol)
             if p.empty: st.warning('No prices returned.')
-            else: st.line_chart(p.Close)
-        except Exception as e: st.error(str(e))
+            else:
+                p=p.loc[p.index>=p.index.max()-pd.DateOffset(months={'1M':1,'3M':3,'6M':6,'1Y':12}[period])]
+                close=p.Close.dropna()
+                if close.empty: st.warning('No valid closes.')
+                else:
+                    a,b=st.columns(2); a.metric('Latest adjusted close',f'{close.iloc[-1]:,.2f}'); b.metric('Period return',f'{(close.iloc[-1]/close.iloc[0]-1):+.2%}')
+                    st.caption(f'Last observation: {close.index[-1].date()} · source currency')
+                    fig=px.area(close.rename('Adjusted close').reset_index(),x=close.index.name or 'index',y='Adjusted close',color_discrete_sequence=['#18734d']); fig.update_layout(height=300,margin=dict(l=10,r=10,t=10,b=10)); st.plotly_chart(fig,use_container_width=True)
+        except Exception as e: st.warning(f'Market history unavailable: {e}')
+    st.subheader('Research universe')
+    a,b=st.columns(2)
+    with a:
+        fig=px.bar(x.groupby('sector').size().reset_index(name='Companies').sort_values('Companies'),x='Companies',y='sector',orientation='h',color_discrete_sequence=['#18734d']); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),yaxis_title=None); st.plotly_chart(fig,use_container_width=True)
+    with b:
+        fig=px.scatter(x,x='BM',y='GPA',color='sector',hover_name='ticker'); fig.update_layout(height=360,margin=dict(l=10,r=10,t=10,b=10),showlegend=False); st.plotly_chart(fig,use_container_width=True)
 elif page in ['BUY screener','SELL screener']:
     st.header(page)
     if page.startswith('BUY'):
