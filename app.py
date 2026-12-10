@@ -13,7 +13,13 @@ st.markdown('''<style>
 [data-testid="stSidebar"] {background:#edf3ef;}
 [data-testid="stMetric"] {border:1px solid #dce6df; border-radius:12px; padding:14px; background:#ffffff;}
 [data-testid="stMetricValue"] {color:#163d30;}
-[data-testid="stSidebar"] label {font-weight:500;}
+[data-testid="stSidebar"] label {font-weight:500; color:#172e28;}
+[data-testid="stMetricLabel"] {color:#304b42;}
+[data-testid="stMetricDelta"] {font-weight:600;}
+[data-testid="stSidebar"] [role="radiogroup"] {gap:0.35rem;}
+.stButton button {border-radius:8px; font-weight:600;}
+[data-testid="stDataFrame"] {border:1px solid #dce6df; border-radius:8px;}
+@media(max-width: 700px) {.block-container {padding-top:1.5rem; padding-left:1rem; padding-right:1rem;}}
 </style>''', unsafe_allow_html=True)
 st.title('Quant Research Terminal')
 st.caption('Equity research · Financial statement analysis · Quantitative screening')
@@ -32,6 +38,8 @@ st.sidebar.markdown('### Research workspace')
 st.sidebar.caption('Screen · investigate · value · test')
 page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
 st.sidebar.divider()
+if st.session_state.get('research_ticker'):
+    st.sidebar.caption('Research focus: ' + str(st.session_state['research_ticker']))
 st.sidebar.caption('UNIVERSE FILTERS')
 sectors=st.sidebar.multiselect('Sectors',sorted(d.sector.dropna().unique()))
 minimum=st.sidebar.number_input('Minimum market cap (millions, source currency)',min_value=0,value=0)
