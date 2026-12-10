@@ -1,3 +1,4 @@
+from chart_style import show, trend, bars, COLORS
 import streamlit as st
 import pandas as pd
 from backtest_engine import backtest
@@ -22,9 +23,9 @@ def render(d,x,history,prices,table,page):
             f=pd.read_csv(factors); p=pd.read_csv(quotes,index_col='date')
             wealth,dd,stats,trades=backtest(f,p,benchmark,count,cost)
             st.subheader('Growth of one currency unit')
-            st.line_chart(wealth)
+            trend(wealth,ylabel='Growth of one currency unit')
             st.subheader('Drawdown')
-            st.line_chart(dd)
+            trend(dd,percent=True,ylabel='Decline from peak')
             st.dataframe(stats.style.format({c:'{:.2%}' if c!='Sharpe (zero RF)' else '{:.2f}' for c in stats.columns}))
             st.subheader('Formation and turnover history')
             st.dataframe(trades,hide_index=True)
