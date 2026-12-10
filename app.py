@@ -27,7 +27,7 @@ def history(symbol):
 def prices(symbol):
     return yf.Ticker(symbol).history(period='1y',auto_adjust=True)
 d=load()
-pages=['Overview','BUY screener','SELL screener','Factor lab','Company research','Options research','Portfolio']
+pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Options research','Portfolio']
 st.sidebar.markdown('### Research workspace')
 page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
 st.sidebar.divider()
@@ -130,6 +130,9 @@ elif page=='Factor lab':
         selected=st.multiselect('Factors',list(directions),default=['GPA','BM','STA']); st.caption('Equal-weight rank sum; complete cases only. Cash flow yield uses operating cash flow, not free cash flow.')
         if selected:
             z=composite(x,{k:directions[k] for k in selected}); st.metric('Eligible records',len(z)); table(z,['Composite rank','ticker','name']+selected,'factors')
+elif page=='Fundamental screener':
+    from fundamental_screen import render
+    render(st,x,history)
 elif page=='Company research':
     st.header('Company financial analysis')
     symbol=st.selectbox('Ticker',sorted(d.ticker.unique())); row=d[d.ticker==symbol].iloc[0]; st.subheader(row['name'])
