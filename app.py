@@ -7,7 +7,7 @@ import yfinance as yf
 from financial_engine import enrich, composite, annual_metrics, weighted_factors, FACTOR_GROUPS
 from history import fetch_history
 
-st.set_page_config(page_title='Quant Research Terminal',page_icon='📈',layout='wide')
+st.set_page_config(page_title='Quantitative Research Terminal',page_icon='📈',layout='wide')
 st.markdown('''<style>
 .block-container {padding-top: 2.4rem; max-width: 1500px;}
 [data-testid="stSidebar"] {background:#e8f1ec; border-right:1px solid #c5d9ce;}
@@ -31,7 +31,7 @@ st.markdown('''<style>
 [data-testid="stDataFrame"] {border:1px solid #dce6df; border-radius:8px;}
 @media(max-width: 700px) {.block-container {padding-top:1.5rem; padding-left:1rem; padding-right:1rem;}}
 </style>''', unsafe_allow_html=True)
-st.title('Quant Research Terminal')
+st.title('Quantitative Research Terminal')
 st.caption('Find companies, compare financial health and explore investment strategies.')
 @st.cache_data
 def load():
@@ -44,7 +44,7 @@ def prices(symbol):
     return yf.Ticker(symbol).history(period='1y',auto_adjust=True)
 d=load()
 pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Franchise quality','Ownership signals','Portfolio','Backtesting','Options research']
-st.sidebar.markdown('<div class="sidebar-brand"><strong>QUANT RESEARCH</strong><br><small>Your investment research workspace</small></div>',unsafe_allow_html=True)
+st.sidebar.markdown('<div class="sidebar-brand"><strong>QUANTITATIVE RESEARCH TERMINAL</strong><br><small>Your investment research workspace</small></div>',unsafe_allow_html=True)
 st.sidebar.markdown('**EXPLORE THE TERMINAL**')
 labels = {'Overview':'01  Market overview','BUY screener':'02  BUY candidates','SELL screener':'03  SELL risk flags','Factor lab':'04  Factor rankings','Fundamental screener':'05  Fundamental screening','Company research':'06  Company research','Valuation lab':'07  Valuation lab','Franchise quality':'08  Franchise quality','Ownership signals':'09  Ownership signals','Portfolio':'10  Portfolio risk','Backtesting':'11  Historical backtesting','Options research':'12  Options modelling'}
 page=st.sidebar.radio('Research desk',pages,key='nav',format_func=lambda p: labels[p],label_visibility='collapsed')
