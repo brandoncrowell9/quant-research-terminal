@@ -27,7 +27,7 @@ def history(symbol):
 def prices(symbol):
     return yf.Ticker(symbol).history(period='1y',auto_adjust=True)
 d=load()
-pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Options research','Portfolio']
+pages=['Overview','BUY screener','SELL screener','Factor lab','Fundamental screener','Company research','Valuation lab','Franchise quality','Options research','Portfolio']
 st.sidebar.markdown('### Research workspace')
 page=st.sidebar.radio('Research desk',pages,key='nav',label_visibility='collapsed')
 st.sidebar.divider()
@@ -164,6 +164,9 @@ elif page=='Company research':
 elif page=='Valuation lab':
     from valuation_engine import render
     render(st,d,history)
+elif page=='Franchise quality':
+    from franchise_engine import render
+    render(st,x,history)
 elif page=='Options research':
     from options_engine import enrich, greeks
     import time
