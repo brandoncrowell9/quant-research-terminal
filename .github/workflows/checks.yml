@@ -1,0 +1,17 @@
+name: Research checks
+on:
+  push:
+    branches: [research-workspace, main]
+  pull_request:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q app.py research_pages financial_engine.py history.py portfolio_engine.py backtest_engine.py
+      - run: python -m unittest discover -s tests -v
