@@ -1,3 +1,4 @@
+from chart_style import show, trend, bars, COLORS
 from pathlib import Path
 import streamlit as st
 import pandas as pd
@@ -41,10 +42,11 @@ def render(d, x, history, prices, table, page):
                     m,f=annual_metrics(h,cap); latest=m.iloc[-1]
                     st.caption(f'Latest fiscal period: {h.index[-1].date()}')
                     a1,a2,a3=st.columns(3); a1.metric('Piotroski F-score',f"{latest['F-score']:.0f}/9" if pd.notna(latest['F-score']) else 'N/A'); a2.metric('F-score coverage',f"{latest['F-score coverage']:.0f}/9"); a3.metric('Greenblatt ROC',fmt(latest['Greenblatt ROC']))
-                    st.subheader('Profitability through time'); st.line_chart(m[['ROA','Gross margin','Greenblatt ROC']]); st.subheader('Free cash flow'); st.bar_chart(m['FCF'])
+                    st.subheader('Profitability through time'); trend(m[['ROA','Gross margin','Greenblatt ROC']],percent=True,ylabel='Profitability'); st.subheader('Free cash flow'); bars(m['FCF'],ylabel='Free cash flow (reporting currency)')
                     st.subheader('Financial strength indicators'); st.dataframe(f.T,use_container_width=True)
                     st.caption('1 means the company meets the test, 0 means it does not, and a blank means data is missing. Altman Z estimates financial distress for publicly traded manufacturers. Current market value is used only for the latest valuation.')
-                    st.dataframe(m.drop(columns=['Altman Z slide example'],errors='ignore')); st.download_button('Download annual ratios',m.to_csv(),'annual_ratios.csv'); st.dataframe(h)
+                    with st.expander('Detailed annual ratios and financial statements'):
+                        st.dataframe(m.drop(columns=['Altman Z slide example'],errors='ignore')); st.download_button('Download annual ratios',m.to_csv(),'annual_ratios.csv'); st.dataframe(h)
             except Exception as e: st.error(f'Data retrieval failed: {e}')
     with c:
         st.markdown('**Value:** Is the stock inexpensive compared with its assets and earnings? **Quality:** Does the business earn strong profits backed by cash? **Financial strength:** Piotroski checks nine signs of financial health; Altman Z estimates distress risk for manufacturers. **Capital efficiency:** Greenblatt ROC measures operating profit relative to property, equipment and working capital. Missing figures are left blank. Saved and annual figures may cover different dates.')
